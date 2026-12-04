@@ -8,6 +8,7 @@ interface
 
 uses StepScene_Settings, StepScene_World;
 
+// 端数を処理済みの段数と片列の幅から、踊り場・廊下を含む区画を描画側へ返す。
 function BuildSchoolWorld(const Settings: TWorldSettings): TStepWorld;
 
 implementation

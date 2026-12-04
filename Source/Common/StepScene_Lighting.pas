@@ -22,11 +22,14 @@ type
     function Grade(Color: Cardinal): Cardinal; inline;
   end;
 
-// Hour は 0～24。0 と 24 は同じ色と点灯量を返す。
+// Hour は 0～24 時。評価結果はフレームに属し、形状のキャッシュは更新しない。
+// 0 時と 24 時は同じ空の色と点灯量を返す。
 procedure EvaluateLighting(SceneType: TSceneType; Hour: Double; SkyColor: Cardinal;
   out Lighting: TSceneLighting);
+// メートル単位の位置と半径を呼出側の一覧に追加する。光源一覧の所有権は変わらない。
 procedure AddSceneLamp(Lamps: TSceneLamps; const Position: TVec3; Radius, Strength: Single);
-// 区画付近にある灯りだけを焼き込み、時刻を変えても形状と受光量を再利用する。
+// MinZ～MaxZ は区画の範囲。該当する光源の受光量を Mesh の頂点に保存する。
+// 時刻による点灯量は描画時に掛けるため、照明の切り替えで形状を作り直さない。
 procedure BakeLampLight(var Mesh: TSceneMesh; Lamps: TSceneLamps; MinZ, MaxZ: Single);
 
 implementation
@@ -73,13 +76,12 @@ begin
   Result := Red[Color shr 16] or Green[(Color shr 8) and $FF] or Blue[Color and $FF];
 end;
 
-procedure EvaluateKeys(const Keys: array of TLightingKey; Hour: Double; SkyColor: Cardinal;
+procedure EvaluateKeys(const Keys: array of TLightingKey; Hour: Double; DayTop, DayBottom: Cardinal;
   out Lighting: TSceneLighting);
 var
   A, B: ^TLightingKey;
   Interval, I: Integer;
   T, R, G, Bl: Double;
-  BaseTop, BaseBottom: Cardinal;
 begin
   Interval := 0;
   while (Interval < High(Keys)-1) and (Hour > Keys[Interval+1].Hour) do
@@ -101,12 +103,10 @@ begin
       Lighting.Blue[I] := Min(255,Round(I*Bl));
     end;
 
-  BaseTop := Shade(SkyColor,0.86);
-  BaseBottom := MixColor(SkyColor,$F1F2E8,0.53);
-  Lighting.SkyTop := MixColor(MixColor(BaseTop,A^.Top,A^.SkyMix),
-    MixColor(BaseTop,B^.Top,B^.SkyMix),T);
-  Lighting.SkyBottom := MixColor(MixColor(BaseBottom,A^.Bottom,A^.SkyMix),
-    MixColor(BaseBottom,B^.Bottom,B^.SkyMix),T);
+  Lighting.SkyTop := MixColor(MixColor(DayTop,A^.Top,A^.SkyMix),
+    MixColor(DayTop,B^.Top,B^.SkyMix),T);
+  Lighting.SkyBottom := MixColor(MixColor(DayBottom,A^.Bottom,A^.SkyMix),
+    MixColor(DayBottom,B^.Bottom,B^.SkyMix),T);
   // 薄明の地平線色を地形の上にも残す。昼は元の空の勾配を使う。
   Lighting.SkySpan := 1-0.48*(A^.SkyMix+(B^.SkyMix-A^.SkyMix)*T);
   Lighting.LampLevel := A^.LampLevel+(B^.LampLevel-A^.LampLevel)*T;
@@ -114,9 +114,21 @@ end;
 
 procedure EvaluateLighting(SceneType: TSceneType; Hour: Double; SkyColor: Cardinal;
   out Lighting: TSceneLighting);
+var
+  DayTop, DayBottom: Cardinal;
 begin
-  if SceneType in [stHouse,stSchool] then EvaluateKeys(IndoorLightingKeys,Hour,SkyColor,Lighting)
-  else EvaluateKeys(LightingKeys,Hour,SkyColor,Lighting);
+  DayTop := Shade(SkyColor,0.86);
+  DayBottom := MixColor(SkyColor,$F1F2E8,0.53);
+  if (SceneType = stNeighborhood) and (SkyColor = DefaultSky) then
+  begin
+    DayTop := $3D81C5;
+    DayBottom := $ADD7F3;
+  end;
+
+  if SceneType in [stHouse,stSchool] then
+    EvaluateKeys(IndoorLightingKeys,Hour,DayTop,DayBottom,Lighting)
+  else
+    EvaluateKeys(LightingKeys,Hour,DayTop,DayBottom,Lighting);
 end;
 
 procedure AddSceneLamp(Lamps: TSceneLamps; const Position: TVec3; Radius, Strength: Single);

@@ -3,24 +3,24 @@
     [string]$XxhsumPath
 )
 
-# SYNC_AquaFX/setupを継承。既存のWeatherFX本番AUF2を梱包し、末尾バージョンのハッシュを更新する。
-# ビルド・ホスト起動・ネットワークへの公開は行わない。
+# SYNC_WeatherFX の配布処理を継承。引数の場所にある AUF2 を梱包し、カタログを更新する。
+# ReleaseDirectory は AUF2 のあるフォルダー、XxhsumPath は XXH3-128 を計算する実行ファイル。
 # Copyright (c) 2026 VRAMの魔術師 / SPDX-License-Identifier: GPL-3.0-only
 $ErrorActionPreference = 'Stop'
-$packageName = 'SYNC_WeatherFX'
+$packageName = 'SYNC_StepScene'
 $projectDir = Split-Path -Parent $PSScriptRoot
 if (-not $ReleaseDirectory) { $ReleaseDirectory = Join-Path $env:ProgramData "aviutl2\Plugin\$packageName" }
 $pluginName = "$packageName.auf2"
 $pluginPath = Join-Path $ReleaseDirectory $pluginName
 if (-not (Test-Path -LiteralPath $pluginPath -PathType Leaf)) {
-    throw "Release plugin not found: $pluginPath. Build the Win64 Release configuration first."
+    throw "Release plugin not found: $pluginPath"
 }
 
 if (-not $XxhsumPath) {
     $XxhsumPath = Join-Path $projectDir 'Win64\Dependencies\xxHash-0.8.4\xxhsum.exe'
     if (-not (Test-Path -LiteralPath $XxhsumPath -PathType Leaf)) {
         $xxhsum = Get-Command xxhsum.exe -CommandType Application -ErrorAction SilentlyContinue
-        if (-not $xxhsum) { throw 'xxhsum.exe is required. See setup\README.md.' }
+        if (-not $xxhsum) { throw 'xxhsum.exe is required. See Setup\README.md.' }
         $XxhsumPath = $xxhsum.Source
     }
 }
@@ -32,12 +32,10 @@ $tempBase = Join-Path $PSScriptRoot ('.release-' + [guid]::NewGuid().ToString('N
 $tempPlugin = "$tempBase-plugin.tmp"
 $tempZip = "$tempBase-zip.tmp"
 $tempCatalog = "$tempBase-catalog.tmp"
-$tempNotices = "$tempBase-notices.tmp"
-$tempReadme = "$tempBase-readme.tmp"
 $catalogBackup = "$tempBase-previous-catalog.tmp"
 
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-$lock = [Threading.Mutex]::new($false, 'Local\VRAMWIZ.SYNC_WeatherFX.ReleaseZip')
+$lock = [Threading.Mutex]::new($false, 'Local\VRAMWIZ.SYNC_StepScene.ReleaseZip')
 $ownsLock = $false
 try {
     try { $ownsLock = $lock.WaitOne(0) }
@@ -64,7 +62,7 @@ try {
     }
     if (@($entry.version).Count -eq 0) { throw 'The catalog must contain a release version.' }
     if ($entry.version[0].version -cne 'v1.0.0') {
-        throw 'The first public WeatherFX version must be v1.0.0.'
+        throw 'The first public StepScene version must be v1.0.0.'
     }
     $version = $catalog[0].version[-1]
     $releaseDate = [datetime]::MinValue
@@ -84,8 +82,12 @@ try {
         throw 'The AUF2 XXH3_128 must be empty or contain exactly 32 hexadecimal digits.'
     }
 
-    # Hash the same AUF2 bytes that will go into the ZIP.
+    # 収録する一時コピーを固定し、製品バージョンとハッシュを同じバイト列から得る。
     Copy-Item -LiteralPath $pluginPath -Destination $tempPlugin
+    $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($tempPlugin).ProductVersion
+    if ("v$productVersion" -cne $version.version) {
+        throw "The AUF2 product version '$productVersion' does not match catalog version '$($version.version)'."
+    }
     $hashOutput = & $XxhsumPath -H128 --tag $tempPlugin
     if ($LASTEXITCODE -ne 0 -or ($hashOutput -join "`n") -notmatch ' = ([0-9a-f]{32})\s*\z') {
         throw 'Could not calculate the AUF2 XXH3-128 hash.'
@@ -94,17 +96,16 @@ try {
 
     $packageFiles = [ordered]@{
         $pluginName = $tempPlugin
-        'README.md' = $tempReadme
+        'README.md' = Join-Path $projectDir 'README.md'
         'LICENSE' = Join-Path $projectDir 'LICENSE'
-        'COMPONENT_NOTICES.md' = $tempNotices
+        'COMPONENT_NOTICES.md' = Join-Path $projectDir 'COMPONENT_NOTICES.md'
     }
-    # 開発用と配布用で同じライセンス配置を使用する。
-    $notices = [IO.File]::ReadAllText((Join-Path $projectDir 'COMPONENT_NOTICES.md'))
-    [IO.File]::WriteAllText($tempNotices, $notices, [Text.UTF8Encoding]::new($false))
-    # ルートREADMEを配布用にも使用する。画像はソース公開先を参照し、ZIP内の不足リンクを避ける。
-    $readme = [IO.File]::ReadAllText((Join-Path $projectDir 'README.md'))
-    $readme = $readme.Replace('](Sample/', "](https://raw.githubusercontent.com/vramwiz/$packageName/main/Sample/")
-    [IO.File]::WriteAllText($tempReadme, $readme, [Text.UTF8Encoding]::new($false))
+    # README の相対パスのまま画像を開けるように、同じディレクトリ構成で収録する。
+    $images = @('overview.png', 'house-staircase.png', 'school-staircase.png',
+        'neighborhood-staircase.png', 'spiral-staircase.png', 'emergency-exit.png', 'time-of-day.png')
+    foreach ($image in $images) {
+        $packageFiles["Sample/$image"] = Join-Path $projectDir "Sample\$image"
+    }
     foreach ($file in $packageFiles.Values) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package file not found: $file" }
     }
@@ -124,6 +125,7 @@ try {
     }
     finally { $zip.Dispose() }
 
+    # カタログを差し替えてから ZIP を公開し、ZIP の配置に失敗したら元に戻す。
     if ([IO.File]::ReadAllText($catalogPath) -cne $catalogSource) {
         throw 'Catalog changed during packaging. Run the batch again.'
     }
@@ -148,7 +150,7 @@ try {
 finally {
     if ($ownsLock) { $lock.ReleaseMutex() }
     $lock.Dispose()
-    foreach ($tempPath in @($tempPlugin, $tempZip, $tempCatalog, $tempNotices, $tempReadme)) {
+    foreach ($tempPath in @($tempPlugin, $tempZip, $tempCatalog)) {
         [IO.File]::Delete($tempPath)
     }
 }

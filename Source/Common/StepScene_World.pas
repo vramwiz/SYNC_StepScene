@@ -20,10 +20,16 @@ type
 
 // 設定から描画用メッシュを再生成し、呼出側に所有権を渡す。
 function BuildWorld(const Settings: TWorldSettings): TStepWorld;
+// 屋外各種で同じ植生のメッシュを使う。
+procedure AddGrass(var Mesh: TMeshBuilder; X, Y, Z, Size: Single;
+  Seed, Index: Integer; Color: Cardinal);
+procedure AddTree(var Mesh: TMeshBuilder; X, Y, Z, Height: Single;
+  Seed, Index: Integer; Color: Cardinal);
 
 implementation
 
-uses System.Math, StepScene_House, StepScene_Lighting, StepScene_School, StepScene_Shrine;
+uses System.Math, StepScene_House, StepScene_Lighting, StepScene_Neighborhood,
+  StepScene_School, StepScene_Shrine, StepScene_Spiral;
 
 const
   StepsPerChunk = 14;
@@ -326,7 +332,7 @@ begin
   end;
 end;
 
-function MakeMountains(const Settings: TWorldSettings; EndZ: Single): TSceneMesh;
+function MakeMountains(Seed: Integer; EndZ: Single; BaseColor: Cardinal): TSceneMesh;
 const
   Across = 28;
 var
@@ -344,8 +350,8 @@ var
       0.16*Sin(Index*0.93+Layer*0.88);
     Result := Vec((Index-Across/2)*Span+(Layer mod 2)*Span*0.41,
       Base+31+Distance*(0.06+0.19*Wave+
-        0.047*Random01(Settings.Seed,Index,310+Layer+Ord(Side>0)*12)),
-      HorizonZ+Side*(Distance+Span*(Random01(Settings.Seed,Index,351+Layer)-0.5)));
+        0.047*Random01(Seed,Index,310+Layer+Ord(Side>0)*12)),
+      HorizonZ+Side*(Distance+Span*(Random01(Seed,Index,351+Layer)-0.5)));
   end;
 
 begin
@@ -359,7 +365,7 @@ begin
     begin
       Distance := (105+Layer*89);
       Span := Distance*0.145;
-      Color := MixColor(Settings.Parts[spDistance].Color, $B3C8D2, Layer*0.29);
+      Color := MixColor(BaseColor,$B3C8D2,Layer*0.29);
       SlopeZ := HorizonZ+Side*(Distance*0.66);
       Peak := Ridge(0);
       Slope := Vec(Peak.X,Base+(Peak.Y-Base)*0.42,SlopeZ);
@@ -368,9 +374,9 @@ begin
       begin
         NextPeak := Ridge(I+1);
         NextSlope := Vec(NextPeak.X+Span*0.27,
-          Base+(NextPeak.Y-Base)*(0.37+0.12*Random01(Settings.Seed,I,374)),SlopeZ);
+          Base+(NextPeak.Y-Base)*(0.37+0.12*Random01(Seed,I,374)),SlopeZ);
         NextFoot := Vec(NextPeak.X,Base-12,SlopeZ-Side*18);
-        Tone := Shade(Color,0.95+0.065*Random01(Settings.Seed,I,386+Layer));
+        Tone := Shade(Color,0.95+0.065*Random01(Seed,I,386+Layer));
         Mesh.Triangle(Peak,NextPeak,Slope,Tone,False);
         Mesh.Triangle(NextPeak,NextSlope,Slope,Shade(Tone,0.97),False);
         Mesh.Quad(Slope,NextSlope,NextFoot,Foot,Shade(Tone,0.97),False);
@@ -416,6 +422,15 @@ var
 begin
   if Settings.SceneType = stHouse then Exit(BuildHouseWorld(Settings));
   if Settings.SceneType = stSchool then Exit(BuildSchoolWorld(Settings));
+  if Settings.SceneType in [stSpiral,stEmergency] then Exit(BuildExteriorStairWorld(Settings));
+  if Settings.SceneType = stNeighborhood then
+  begin
+    Result := BuildNeighborhoodWorld(Settings);
+    if Settings.Parts[spDistance].Enabled then
+      Result.Mountains := MakeMountains(Settings.Seed,Settings.Steps*StepDepth,
+        NeighborhoodColor(Settings,spDistance));
+    Exit;
+  end;
 
   Half := Settings.Width/2;
   Result := Default(TStepWorld);
@@ -501,7 +516,8 @@ begin
         AddGuardian(Builders[0],Side*(Half+0.64),-3.58,Side,Settings.Parts[spDogs].Color);
     if Settings.Parts[spGate].Enabled then
       AddGate(Builders[0],Half,-2.45,Settings.Parts[spGate].Color);
-    if Settings.Parts[spDistance].Enabled then Result.Mountains := MakeMountains(Settings,EndZ);
+    if Settings.Parts[spDistance].Enabled then
+      Result.Mountains := MakeMountains(Settings.Seed,EndZ,Settings.Parts[spDistance].Color);
     for Chunk := 0 to LastChunk do
       with Result.Chunks[Chunk] do
       begin

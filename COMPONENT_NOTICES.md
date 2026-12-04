@@ -1,9 +1,17 @@
-﻿# ライセンスと共通基盤の由来
+# ライセンスと共通基盤の由来
 
 階段演出（SYNC_StepScene） Copyright (c) 2026 VRAMの魔術師
 
-本体と Delphi 用の自作 SDK は GPL-3.0-only です。ライセンス全文は [LICENSE](LICENSE) を参照してください。
+本体、同梱の Delphi 用 SDK 宣言とフィルターテーブル、配布スクリプトは GNU General Public License v3.0（SPDX: GPL-3.0-only）です。[ライセンス全文](LICENSE)
 
-- SYNC_WeatherFX から Delphi プロジェクト設定、DLL の公開関数、フィルターテーブル登録処理を継承しました。フィルターテーブル登録処理は SYNC_AquaFX、SYNC_ParticleFX、SYNC_Mine を経由し、Syncroh2／SYNC_Lyrics に由来します。
-- SYNC_StandFan の Delphi 用 SDK 定義を使用し、立体メッシュの構築処理を参考にしました。速度トラックの積分は SYNC_Escalator の方式を参考にしました。
-- 添付の参道・社殿写真と三面図は形状の参考です。描画用のメッシュはプラグインのコードで生成します。
+## 共通基盤
+
+- **SYNC_WeatherFX** から Delphi プロジェクト設定、DLL の公開関数、フィルターテーブル登録、配布の仕組みを継承しました。フィルターテーブルは SYNC_AquaFX、SYNC_ParticleFX、SYNC_Mine を経由した Syncroh2／SYNC_Lyrics 由来の共通基盤です。
+- **SYNC_StandFan** の AviUtl2 用 Delphi SDK 宣言を使用し、立体メッシュの構築を参考にしました。
+- **SYNC_Escalator** の速度トラック積算を参考にし、自動視線移動の `Motion_Gaze.pas` を流用しました。
+
+本体は Delphi RTL と Windows API を使用します。配布資料のシーン画像は本プラグインの描画結果です。提供された写真や図面は形状の参考に使用し、素材としては同梱していません。
+
+## 対応ソース
+
+v1.0.0 の対応ソースは、配布 ZIP と同じ GitHub リリースから取得できます。[v1.0.0 のソース](https://github.com/vramwiz/SYNC_StepScene/tree/v1.0.0)

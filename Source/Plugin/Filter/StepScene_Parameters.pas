@@ -8,14 +8,15 @@ interface
 
 uses AviUtl2FilterTypes, StepScene_Settings;
 
+// DLL の静的な項目を登録する。ホストへ渡すポインターは DLL が所有する。
 procedure RegisterStepSceneParameters;
-// ホストから現在の設定と速度履歴を読み、描画時のカメラ位置を求める。
+// Video はコールバックの間だけ借用する。設定を値として取り出し、速度履歴から位置を求める。
 procedure ReadStepSceneFrame(Video: PFILTER_PROC_VIDEO; out Settings: TStepSettings;
   out Pose: TStepPose);
 
 implementation
 
-uses System.Math, PluginFilterTable;
+uses System.Math, PluginFilterTable, Motion_Gaze;
 
 type
   TIntegrationMode = (imSampled, imConstant, imSections, imLinear);
@@ -43,9 +44,10 @@ const
   ColorNames: array[TScenePart] of PWideChar = (
     '床・地面の色','土台の色','手すりの色','側壁の色','天井の色','照明の色',
     '周辺景観の色','遠景の色','構造物1の色','構造物2の色','構造物3の色');
-  Kinds: array[0..4] of TFILTER_ITEM_SELECT_ITEM = (
+  Kinds: array[0..6] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'神社'; Value:Ord(stShrine)), (Name:'家の階段'; Value:Ord(stHouse)),
     (Name:'学校の階段'; Value:Ord(stSchool)), (Name:'住宅街'; Value:Ord(stNeighborhood)),
+    (Name:'らせん階段'; Value:Ord(stSpiral)), (Name:'非常出口'; Value:Ord(stEmergency)),
     (Name:nil; Value:0));
   WalkSides: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'左側'; Value:Ord(wsLeft)), (Name:'右側'; Value:Ord(wsRight)),
@@ -61,9 +63,11 @@ var
   StepsTrack, WidthTrack, EyeHeightTrack, EyeXTrack, VanishingXTrack, VanishingYTrack,
   SpeedTrack, OffsetTrack, BobTrack, SeedTrack, GrassTrack, TreeTrack, LanternTrack: TFILTER_ITEM_TRACK;
   HourTrack, HouseStepsTrack, HouseWidthTrack, SchoolStepsTrack, SchoolWidthTrack: TFILTER_ITEM_TRACK;
-  NeighborhoodStepsTrack, NeighborhoodWidthTrack: TFILTER_ITEM_TRACK;
+  NeighborhoodStepsTrack, NeighborhoodWidthTrack, SpiralStepsTrack, SpiralWidthTrack: TFILTER_ITEM_TRACK;
+  EmergencyStepsTrack, EmergencyWidthTrack, GazeXTrack, GazeYTrack, GazePeriodTrack: TFILTER_ITEM_TRACK;
   HideSteps, HideWidth, HideHouseSteps, HideHouseWidth, HideSchoolSteps, HideSchoolWidth,
-  HideNeighborhoodSteps, HideNeighborhoodWidth, HideWalkSide: TFILTER_ITEM_HIDE_RULE;
+  HideNeighborhoodSteps, HideNeighborhoodWidth, HideWalkSide, HideSpiralSteps,
+  HideSpiralWidth, HideEmergencySteps, HideEmergencyWidth: TFILTER_ITEM_HIDE_RULE;
   SkyCheck: TFILTER_ITEM_CHECK;
   PartChecks: array[TScenePart] of TFILTER_ITEM_CHECK;
   PartColors: array[TScenePart] of TFILTER_ITEM_COLOR;
@@ -93,6 +97,10 @@ begin
   AddTrack(SchoolWidthTrack,'学校の階段の幅',SchoolDefaultWidth,1.2,3.5,0.01);
   AddTrack(NeighborhoodStepsTrack,'住宅街の段数',NeighborhoodDefaultSteps,6,NeighborhoodMaxSteps,1);
   AddTrack(NeighborhoodWidthTrack,'住宅街の階段の幅',NeighborhoodDefaultWidth,1.8,6.8,0.01);
+  AddTrack(SpiralStepsTrack,'らせん階段の段数',SpiralDefaultSteps,SpiralMinSteps,SpiralMaxSteps,1);
+  AddTrack(SpiralWidthTrack,'らせん階段の幅',SpiralDefaultWidth,1.0,1.65,0.01);
+  AddTrack(EmergencyStepsTrack,'非常出口の段数',EmergencyDefaultSteps,EmergencyStepsPerFloor,EmergencyMaxSteps,1);
+  AddTrack(EmergencyWidthTrack,'非常出口の階段の幅',SpiralDefaultWidth,1.0,1.65,0.01);
   AddSelect(WalkSideItem,'通る側',Ord(wsLeft),@WalkSides[0]);
   AddHideRule(HideSteps,StepsTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stShrine));
   AddHideRule(HideWidth,WidthTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stShrine));
@@ -105,10 +113,17 @@ begin
   AddHideRule(HideNeighborhoodWidth,NeighborhoodWidthTrack.Name,KindItem.Name,
     HideWhenDifferent,Ord(stNeighborhood));
   AddHideRule(HideWalkSide,WalkSideItem.Name,KindItem.Name,HideWhenDifferent,Ord(stNeighborhood));
+  AddHideRule(HideSpiralSteps,SpiralStepsTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stSpiral));
+  AddHideRule(HideSpiralWidth,SpiralWidthTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stSpiral));
+  AddHideRule(HideEmergencySteps,EmergencyStepsTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stEmergency));
+  AddHideRule(HideEmergencyWidth,EmergencyWidthTrack.Name,KindItem.Name,HideWhenDifferent,Ord(stEmergency));
   AddTrack(EyeHeightTrack,'視点の高さ',DefaultEyeHeight,0.35,4,0.01);
   AddTrack(EyeXTrack,'視点中心X',0,-8,8,0.01);
   AddTrack(VanishingXTrack,'消失点X',0,-45,45,0.1);
   AddTrack(VanishingYTrack,'消失点Y',DefaultVanishingY,-45,45,0.1);
+  AddTrack(GazeXTrack,'見渡し角度X',DefaultGazeX,0,MaxGazeAngleX,0.1);
+  AddTrack(GazeYTrack,'見渡し角度Y',DefaultGazeY,0,MaxGazeAngleY,0.1);
+  AddTrack(GazePeriodTrack,'見渡し周期',DefaultGazePeriod,MinGazePeriod,MaxGazePeriod,0.1);
   AddSelect(DirectionItem,'昇降方向',Ord(sdUp),@Directions[0]);
   AddSelect(GaitItem,'動作',Ord(sgWalk),@Gaits[0]);
   AddTrack(SpeedTrack,SpeedName,SpeedDefault,0,SpeedMax,1);
@@ -267,6 +282,20 @@ begin
           NeighborhoodDefaultSteps));
         Settings.World.Width := Limit(NeighborhoodWidthTrack.Value,1.8,6.8,NeighborhoodDefaultWidth);
       end;
+    Ord(stSpiral):
+      begin
+        Settings.World.SceneType := stSpiral;
+        Settings.World.Steps := Round(Limit(SpiralStepsTrack.Value,SpiralMinSteps,SpiralMaxSteps,
+          SpiralDefaultSteps));
+        Settings.World.Width := Limit(SpiralWidthTrack.Value,1.0,1.65,SpiralDefaultWidth);
+      end;
+    Ord(stEmergency):
+      begin
+        Settings.World.SceneType := stEmergency;
+        Settings.World.Steps := EmergencyStepsPerFloor*Floor(Limit(EmergencyStepsTrack.Value,
+          EmergencyStepsPerFloor,EmergencyMaxSteps,EmergencyDefaultSteps)/EmergencyStepsPerFloor);
+        Settings.World.Width := Limit(EmergencyWidthTrack.Value,1.0,1.65,SpiralDefaultWidth);
+      end;
   else
     Settings.World.SceneType := stShrine;
     Settings.World.Steps := Round(Limit(StepsTrack.Value,6,3000,DefaultSteps));
@@ -302,8 +331,15 @@ begin
   if (Video^.Scene <> nil) and (Video^.Scene^.Rate>0) and (Video^.Scene^.Scale>0) then
     FPS := Video^.Scene^.Rate/Video^.Scene^.Scale;
   Time := Limit(Video^.Object_^.Time,0,1E9,0);
+  Settings.Gaze := EvaluateGaze(Time,
+    Limit(GazePeriodTrack.Value,MinGazePeriod,MaxGazePeriod,DefaultGazePeriod),
+    Limit(GazeXTrack.Value,0,MaxGazeAngleX,DefaultGazeX),
+    Limit(GazeYTrack.Value,0,MaxGazeAngleY,DefaultGazeY));
   Rate := StepsPerSecond[Settings.Gait]*StepDepth;
   if Settings.World.SceneType = stSchool then Rate := StepsPerSecond[Settings.Gait]*SchoolStepDepth;
+  if Settings.World.SceneType = stSpiral then
+    Rate := StepsPerSecond[Settings.Gait]*SpiralTreadDepth(Settings.World.Steps,Settings.World.Width);
+  if Settings.World.SceneType = stEmergency then Rate := StepsPerSecond[Settings.Gait]*EmergencyStepDepth;
   Capacity := RouteLength(Settings.World.Steps,Settings.World.SceneType,Settings.World.Width)/Rate;
   Speed := SpeedValue(SpeedTrack.Value);
   Travel := Rate*(Settings.StartOffset +

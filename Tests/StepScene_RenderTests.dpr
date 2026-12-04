@@ -10,6 +10,7 @@
 uses
   System.SysUtils, System.Math, System.Diagnostics, Winapi.Windows, Vcl.Imaging.pngimage,
   AviUtl2FilterTypes in '..\Source\Lib\AviUtl2FilterTypes.pas',
+  Motion_Gaze in '..\Source\Common\Motion_Gaze.pas',
   StepScene_Settings in '..\Source\Common\StepScene_Settings.pas';
 
 type
@@ -180,6 +181,64 @@ begin
   finally
     PNG.Free;
   end;
+end;
+
+procedure CheckLookAround;
+var
+  Direction: TStepDirection;
+  Facing, Moving, Horizontal, Vertical: TPixels;
+  Gaze: TGazeOffset;
+  I: Integer;
+begin
+  Check(SameValue(PFILTER_ITEM_TRACK(Item('見渡し角度X','track'))^.Value,DefaultGazeX) and
+    SameValue(PFILTER_ITEM_TRACK(Item('見渡し角度Y','track'))^.Value,DefaultGazeY) and
+    SameValue(PFILTER_ITEM_TRACK(Item('見渡し周期','track'))^.Value,DefaultGazePeriod),
+    'Look-around defaults are incorrect');
+
+  for I := 0 to 720 do
+  begin
+    Gaze := EvaluateGaze(I/30,DefaultGazePeriod,MaxGazeAngleX,MaxGazeAngleY);
+    Check((Abs(Gaze.Yaw) <= MaxGazeAngleX) and (Abs(Gaze.Pitch) <= MaxGazeAngleY),
+      'Look-around angles exceed the configured maxima');
+  end;
+
+  Choose('種類',Ord(stNeighborhood));
+  SetMode(tmUnavailable);
+  Track('速度',0);
+  Track('開始オフセット(秒)',9);
+  Track('消失点X',12);
+  Track('消失点Y',9);
+  for Direction := Low(TStepDirection) to High(TStepDirection) do
+  begin
+    Choose('昇降方向',Ord(Direction));
+    Facing := Draw(0);
+    Moving := Draw(3.5);
+    Check(not Same(Facing,Moving),'View stayed fixed while movement was stopped');
+    Check(Same(Facing,Draw(2.75*DefaultGazePeriod)),'Gaze did not return to the base direction');
+    Check(Same(Moving,Draw(3.5)),'Seeking altered the camera angle');
+  end;
+
+  Track('見渡し周期',5);
+  Check(not Same(Moving,Draw(3.5)),'The look-around period had no effect');
+  Track('見渡し周期',DefaultGazePeriod);
+  Track('見渡し角度Y',0);
+  Horizontal := Draw(3.5);
+  Check(not Same(Facing,Horizontal) and not Same(Moving,Horizontal),'Horizontal-only gaze failed');
+  Track('見渡し角度X',0);
+  Check(Same(Facing,Draw(3.5)),'With both angles at zero, the camera changed');
+  Track('見渡し角度Y',DefaultGazeY);
+  Vertical := Draw(3.5);
+  Check(not Same(Facing,Vertical) and not Same(Moving,Vertical) and not Same(Horizontal,Vertical),
+    'Vertical-only gaze failed');
+
+  Track('見渡し角度Y',0);
+  Track('消失点X',0);
+  Track('消失点Y',5);
+  Track('速度',100);
+  Track('開始オフセット(秒)',0);
+  Choose('昇降方向',Ord(sdUp));
+  Choose('種類',Ord(stShrine));
+  Writeln('PASS: look-around while stopped, all directions, independent axes, neutral hold and seeking');
 end;
 
 procedure CheckMotion;
@@ -542,7 +601,10 @@ begin
   Check((Options[0].Name = '神社') and (Options[0].Value = Ord(stShrine)) and
     (Options[1].Name = '家の階段') and (Options[1].Value = Ord(stHouse)) and
     (Options[2].Name = '学校の階段') and (Options[2].Value = Ord(stSchool)) and
-    (Options[3].Name = nil),'Incorrect scene options or order');
+    (Options[3].Name = '住宅街') and (Options[3].Value = Ord(stNeighborhood)) and
+    (Options[4].Name = 'らせん階段') and (Options[4].Value = Ord(stSpiral)) and
+    (Options[5].Name = '非常出口') and (Options[5].Value = Ord(stEmergency)) and
+    (Options[6].Name = nil),'Incorrect scene options or order');
   Choose('種類',Ord(stHouse));
   Draw(0);
   SavePNG('15-house-approach');
@@ -690,6 +752,307 @@ begin
   Writeln('PASS: school switchbacks, level landings, direction modes and truncated step counts');
 end;
 
+procedure CheckNeighborhood;
+const
+  StepTime = 13.0;
+var
+  Options: PSelectOption;
+  Settings: TStepSettings;
+  Pose: TStepPose;
+  Direction: TStepDirection;
+  Left, Right, Night, Day, Finish: TPixels;
+  Speed, Duration: Double;
+begin
+  Options := PSelectOption(PFILTER_ITEM_SELECT(Item('通る側','select'))^.List);
+  Check((Options[0].Name = '左側') and (Options[0].Value = Ord(wsLeft)) and
+    (Options[1].Name = '右側') and (Options[1].Value = Ord(wsRight)) and
+    (Options[2].Name = nil),'The neighborhood walk-side options are incorrect');
+
+  Settings := Default(TStepSettings);
+  Settings.World.SceneType := stNeighborhood;
+  Settings.World.Steps := 40;
+  Settings.World.Width := 3.2;
+  for Direction := Low(TStepDirection) to High(TStepDirection) do
+  begin
+    Settings.Direction := Direction;
+    Settings.WalkSide := wsLeft;
+    Settings.EyeX := 0;
+    Pose := StepPose(Settings,9);
+    Check(SameValue(Pose.X,-0.8,1E-6),'The left route changed side with the camera direction');
+    Settings.WalkSide := wsRight;
+    Pose := StepPose(Settings,9);
+    Check(SameValue(Pose.X,0.8,1E-6),'The right route changed side with the camera direction');
+    Settings.EyeX := 8;
+    Pose := StepPose(Settings,9);
+    Check((Pose.X >= 0.22) and (Pose.X < 1.61),'An eye offset crossed the central railing');
+  end;
+
+  Choose('種類',Ord(stNeighborhood));
+  Choose('通る側',Ord(wsLeft));
+  Draw(0);
+  SavePNG('32-neighborhood-approach');
+  Left := Draw(StepTime);
+  SavePNG('33-neighborhood-left');
+  Toggle('側壁',False);
+  Check(Same(Left,Draw(StepTime)),'The neighborhood has stair walls on the outer edges');
+  Toggle('側壁',True);
+  Choose('通る側',Ord(wsRight));
+  Right := Draw(StepTime);
+  SavePNG('34-neighborhood-right');
+  Check(not Same(Left,Right),'Both neighborhood routes render the same view');
+  Toggle('手すり',False);
+  Check(not Same(Right,Draw(StepTime)),'No central rail in the neighborhood');
+  Toggle('手すり',True);
+  Choose('昇降方向',Ord(sdDown));
+  Speed := StepDepth*StepsPerSecond[sgWalk];
+  Duration := RouteLength(40,stNeighborhood)/Speed;
+  Check(Same(Right,Draw(Duration-StepTime)),'Neighborhood descent does not reverse ascent');
+  Choose('昇降方向',Ord(sdDownView));
+  Draw(10);
+  SavePNG('35-neighborhood-down-view');
+  Choose('昇降方向',Ord(sdUp));
+  Day := Draw(StepTime);
+  Track('時刻',22);
+  Night := Draw(StepTime);
+  SavePNG('36-neighborhood-night');
+  Check(not Same(Day,Night),'Neighborhood outdoor lighting ignored the time');
+  Toggle('照明',False);
+  Check(not Same(Night,Draw(StepTime)),'The neighborhood street lighting had no effect');
+  Toggle('照明',True);
+  Track('時刻',12);
+
+  Finish := Draw(90);
+  SavePNG('37-neighborhood-upper-road');
+  Track('住宅街の段数',44);
+  Check(not Same(Finish,Draw(90)),'Neighborhood step count did not change the path');
+  Track('住宅街の段数',40);
+  Choose('昇降方向',Ord(sdDownView));
+  Draw(90);
+  SavePNG('38-neighborhood-lower-road');
+  Choose('昇降方向',Ord(sdUp));
+  Choose('通る側',Ord(wsLeft));
+  Choose('種類',Ord(stShrine));
+  Writeln('PASS: neighborhood concrete stairway, center rail, both sides, reverse and outdoor lights');
+end;
+
+procedure CheckSpiral;
+var
+  Settings: TStepSettings;
+  Pose, ReversePose: TStepPose;
+  Arc, Approach, Along, AxisZ, Length, Speed, Time: Double;
+  I: Integer;
+  Mid, ExitView, Night: TPixels;
+begin
+  Settings := Default(TStepSettings);
+  Settings.EyeHeight := 1.57;
+  Settings.World.SceneType := stSpiral;
+  Settings.World.Steps := SpiralDefaultSteps;
+  Settings.World.Width := SpiralDefaultWidth;
+  Arc := SpiralTreadDepth(SpiralDefaultSteps,Settings.World.Width)*SpiralDefaultSteps;
+  Approach := LowerApproach[stSpiral];
+  AxisZ := SpiralAxisZ(Settings.World.Width);
+  Length := RouteLength(SpiralDefaultSteps,stSpiral,Settings.World.Width);
+  Pose := StepPose(Settings,0);
+  Check((SpiralWallZ-Pose.Z<6.25) and (Pose.Z<AxisZ),'The starting view is too far from the building');
+  for I := 0 to 4 do
+  begin
+    Along := Approach+Arc*I/4;
+    Settings.Direction := sdUp;
+    Pose := StepPose(Settings,Along);
+    Check(SameValue(Pose.X,Arc/(2*Pi)*Cos(Pi*I/2),1E-6) and
+      SameValue(Pose.Z,AxisZ+Arc/(2*Pi)*Sin(Pi*I/2),1E-6),'The spiral route is not one complete turn');
+    Check(SameValue(Hypot(Pose.ForwardX,Pose.ForwardZ),1.0,1E-8),'The spiral aim is not normalized');
+    Settings.Direction := sdDown;
+    ReversePose := StepPose(Settings,Length-Along);
+    Check(SameValue(Pose.X,ReversePose.X,1E-8) and SameValue(Pose.Y,ReversePose.Y,1E-8) and
+      SameValue(Pose.Z,ReversePose.Z,1E-8) and SameValue(Pose.ForwardX,ReversePose.ForwardX,1E-8) and
+      SameValue(Pose.ForwardZ,ReversePose.ForwardZ,1E-8),'Descent did not reverse the spiral route');
+  end;
+  Check(SameValue(Pose.Y,Settings.EyeHeight+SpiralFloorHeight,1E-8),
+    'Spiral top does not meet the upper landing');
+  Settings.Direction := sdDownView;
+  Pose := StepPose(Settings,Length-Approach-Arc/2);
+  Check((Pose.ForwardZ>0.9) and (Pose.VanishingY<-45),'Down-view camera is not facing down the spiral');
+
+  Choose('種類',Ord(stSpiral));
+  Speed := StepsPerSecond[sgWalk]*SpiralTreadDepth(SpiralDefaultSteps,Settings.World.Width);
+  Draw(0);
+  SavePNG('39-spiral-approach');
+  Time := (Approach+Arc*0.21)/Speed;
+  Mid := Draw(Time);
+  SavePNG('40-spiral-climb');
+  Toggle('手すり',False);
+  Check(not Same(Mid,Draw(Time)),'The spiral rail toggle had no effect');
+  Toggle('手すり',True);
+  Choose('昇降方向',Ord(sdDown));
+  Check(Same(Mid,Draw(Length/Speed-Time)),'Spiral reverse playback differs');
+  Choose('昇降方向',Ord(sdDownView));
+  Check(not Same(Mid,Draw((Length-Approach-Arc*0.69)/Speed)),'Spiral down view did not change');
+  SavePNG('41-spiral-down-view');
+  Choose('昇降方向',Ord(sdUp));
+
+  ExitView := Draw(80);
+  SavePNG('42-spiral-exit');
+  Toggle('構造物1',False);
+  Check(not Same(ExitView,Draw(80)),'Spiral exit toggle had no effect');
+  Toggle('構造物1',True);
+  Track('時刻',22);
+  Night := Draw(80);
+  SavePNG('43-spiral-night');
+  Check(not Same(ExitView,Night),'Spiral day/night did not change');
+  Toggle('照明',False);
+  Check(not Same(Night,Draw(80)),'Spiral landing light had no effect');
+  Toggle('照明',True);
+  Track('時刻',12);
+
+  Track('らせん階段の段数',22);
+  Track('らせん階段の幅',1.65);
+  Check(not Same(Mid,Draw(Time)),'Spiral step count and width had no effect');
+  Track('らせん階段の段数',16);
+  Track('らせん階段の幅',1.0);
+  Check(not Same(Mid,Draw(Time)),'The narrow spiral did not render');
+  Track('らせん階段の段数',SpiralDefaultSteps);
+  Track('らせん階段の幅',SpiralDefaultWidth);
+  Check(Same(Mid,Draw(Time)),'Seeking back to the spiral approach changed the scene');
+  Choose('種類',Ord(stShrine));
+  Writeln('PASS: spiral route, landing, reverse and forward descent, rails, lights and sizes');
+end;
+
+procedure CheckTallSpiral;
+const
+  Counts: array[0..5] of Integer = (18,26,36,53,72,180);
+  Floors: array[0..5] of Integer = (2,2,3,4,5,11);
+var
+  Settings: TStepSettings;
+  Pose, DownPose: TStepPose;
+  I, Turns: Integer;
+  Length, Arc, Angle, Time, Speed: Double;
+  HighView, NightExit: TPixels;
+begin
+  Settings := Default(TStepSettings);
+  Settings.World.SceneType := stSpiral;
+  Settings.World.Width := SpiralDefaultWidth;
+  Settings.EyeHeight := 1.57;
+  for I := Low(Counts) to High(Counts) do
+  begin
+    Settings.World.Steps := Counts[I];
+    Turns := Floors[I]-1;
+    Check(SpiralTurns(Counts[I]) = Turns,'The spiral step count selected the wrong floor');
+    Length := RouteLength(Counts[I],stSpiral,Settings.World.Width);
+    Arc := SpiralTreadDepth(Counts[I],Settings.World.Width)*Counts[I];
+    Angle := Arc/(SpiralInnerRadius+Settings.World.Width/2);
+    Check(SameValue(Angle,Turns*2*Pi,1E-8),'The spiral landing no longer faces the door');
+    Settings.Direction := sdUp;
+    Pose := StepPose(Settings,Length);
+    Settings.Direction := sdDownView;
+    DownPose := StepPose(Settings,0);
+    Check(SameValue(Pose.Y,Settings.EyeHeight+Turns*SpiralFloorHeight,1E-8) and
+      SameValue(Pose.Y,DownPose.Y,1E-8) and SameValue(Pose.Z,DownPose.Z,1E-8),
+      'The spiral camera did not reach both ends at the expected heights');
+  end;
+
+  Choose('種類',Ord(stSpiral));
+  Track('らせん階段の段数',54);
+  Length := RouteLength(54,stSpiral,Settings.World.Width);
+  Arc := SpiralTreadDepth(54,Settings.World.Width)*54;
+  Speed := StepsPerSecond[sgWalk]*SpiralTreadDepth(54,Settings.World.Width);
+  Time := (LowerApproach[stSpiral]+Arc*0.71)/Speed;
+  HighView := Draw(Time);
+  SavePNG('44-spiral-fourth-floor-climb');
+  Choose('昇降方向',Ord(sdDown));
+  Check(Same(HighView,Draw(Length/Speed-Time)),'Reverse playback changed on the tall spiral');
+  Choose('昇降方向',Ord(sdDownView));
+  Track('消失点Y',-20);
+  Draw(1.7);
+  SavePNG('45-spiral-fourth-floor-down');
+  Track('消失点Y',5);
+  Choose('昇降方向',Ord(sdUp));
+  Track('時刻',22);
+  NightExit := Draw(90);
+  SavePNG('46-spiral-fourth-floor-night');
+  Toggle('照明',False);
+  Check(not Same(NightExit,Draw(90)),'The fourth-floor exit light did not move to the upper landing');
+  Toggle('照明',True);
+  Track('時刻',12);
+
+  Track('らせん階段の段数',SpiralMaxSteps);
+  Choose('昇降方向',Ord(sdDownView));
+  HighView := Draw(1.7);
+  SavePNG('47-spiral-eleventh-floor-down');
+  Toggle('床・地面',False);
+  Check(not Same(HighView,Draw(1.7)),'The upper-floor street visibility did not change');
+  Toggle('床・地面',True);
+  Toggle('遠景',False);
+  Check(not Same(HighView,Draw(1.7)),'The upper-floor building visibility did not change');
+  Toggle('遠景',True);
+  Track('らせん階段の段数',SpiralDefaultSteps);
+  Choose('昇降方向',Ord(sdUp));
+  Choose('種類',Ord(stShrine));
+  Writeln('PASS: spiral upper floors, recorded stair counts, reverse playback and height-dependent lighting');
+end;
+
+procedure CheckEmergency;
+var
+  Settings: TStepSettings;
+  FirstLanding, Middle, NextFlight, Top: TStepPose;
+  Length, Speed, LandingStart, Turn, Time: Double;
+  Landing, Grounded, HighView: TPixels;
+begin
+  Settings := Default(TStepSettings);
+  Settings.World.SceneType := stEmergency;
+  Settings.World.Steps := EmergencyDefaultSteps;
+  Settings.World.Width := SpiralDefaultWidth;
+  Settings.EyeHeight := 1.57;
+  Turn := Pi*EmergencyLaneOffset(Settings.World.Width);
+  LandingStart := LowerApproach[stEmergency]+EmergencyRun;
+  Length := RouteLength(EmergencyDefaultSteps,stEmergency,Settings.World.Width);
+  FirstLanding := StepPose(Settings,LandingStart);
+  Middle := StepPose(Settings,LandingStart+Turn/2);
+  NextFlight := StepPose(Settings,LandingStart+Turn);
+  Check(SameValue(FirstLanding.Y,Settings.EyeHeight+SpiralFloorHeight/2,1E-8) and
+    SameValue(Middle.Y,FirstLanding.Y,1E-8) and SameValue(NextFlight.Y,FirstLanding.Y,1E-8),
+    'The outdoor switchback does not have a level landing');
+  Check((FirstLanding.ForwardX<-0.99) and (NextFlight.ForwardX>0.99) and
+    (FirstLanding.Z<Middle.Z) and (Middle.Z<NextFlight.Z),
+    'The outdoor landing did not change the direction or lane');
+  Top := StepPose(Settings,Length);
+  Check((Top.ForwardZ>0.99) and SameValue(Top.Y,Settings.EyeHeight+2*SpiralFloorHeight,1E-8),
+    'The emergency stair does not end at the door of the third floor');
+
+  Choose('種類',Ord(stEmergency));
+  Speed := StepsPerSecond[sgWalk]*EmergencyStepDepth;
+  Grounded := Draw(0);
+  SavePNG('48-emergency-approach');
+  Time := (LandingStart+Turn*0.37)/Speed;
+  Landing := Draw(Time);
+  SavePNG('49-emergency-switchback');
+  Toggle('手すり',False);
+  Check(not Same(Landing,Draw(Time)),'The outdoor stair rail toggle failed');
+  Toggle('手すり',True);
+  Choose('昇降方向',Ord(sdDown));
+  Check(Same(Landing,Draw(Length/Speed-Time)),'Reverse playback altered the outdoor switchback');
+  Choose('昇降方向',Ord(sdDownView));
+  HighView := Draw(2.2);
+  Check(not Same(Grounded,HighView),'The down view remained at ground level');
+  SavePNG('50-emergency-down');
+  Choose('昇降方向',Ord(sdUp));
+  Draw(90);
+  SavePNG('51-emergency-exit');
+
+  Track('非常出口の段数',18);
+  HighView := Draw(90);
+  Track('非常出口の段数',35);
+  Check(Same(Draw(90),HighView),'Emergency stair flights were not rounded down by level');
+  Track('非常出口の段数',EmergencyMaxSteps);
+  Choose('昇降方向',Ord(sdDownView));
+  Draw(2.2);
+  SavePNG('52-emergency-eleventh-floor');
+  Track('非常出口の段数',EmergencyDefaultSteps);
+  Choose('昇降方向',Ord(sdUp));
+  Choose('種類',Ord(stShrine));
+  Writeln('PASS: outdoor steel stairs, switchback landings, top door, reverse playback and upper floors');
+end;
+
 procedure Benchmark;
 var
   Timer: TStopwatch;
@@ -779,6 +1142,7 @@ begin
         if ParamStr(3) = '--sequence' then Sequence
         else
         begin
+          CheckLookAround;
           CheckMotion;
           CheckScene;
           CheckReverseDescent;
@@ -786,6 +1150,10 @@ begin
           CheckDayCycle;
           CheckHouse;
           CheckSchool;
+          CheckNeighborhood;
+          CheckSpiral;
+          CheckTallSpiral;
+          CheckEmergency;
           Benchmark;
         end;
       finally

@@ -9,7 +9,7 @@
 interface
 
 uses System.Math, AviUtl2FilterTypes, StepScene_Settings, StepScene_Mesh,
-  StepScene_World, StepScene_Lighting;
+  StepScene_World, StepScene_Lighting, Motion_Gaze;
 
 type
   TCameraVertex = record
@@ -25,6 +25,8 @@ type
     FLastHour: Double;
     FLighting: TSceneLighting;
     FLastPose: TStepPose;
+    FLastGaze: TGazeOffset;
+    // 形状用の設定を保持し、視線や時刻だけが変わる間はワールドを再利用する。
     FWorldSettings: TWorldSettings;
     FWorld: TStepWorld;
     FImage: TArray<Cardinal>;
@@ -33,12 +35,13 @@ type
     FEye, FForward, FRight, FUp: TVec3;
     FFocal, FCenterX, FCenterY: Double;
     procedure Clear(Sky: Boolean);
-    procedure SetCamera(const Pose: TStepPose);
+    procedure SetCamera(const Pose: TStepPose; const Gaze: TGazeOffset);
     procedure DrawMesh(const Mesh: TSceneMesh);
     procedure DrawTriangle(const Face: TSceneTriangle);
     procedure Rasterize(const A, B, C: TCameraVertex; Color: Cardinal);
   public
-    // RGBA のバッファはレンダラー所有。次の Render または解放まで有効。
+    // ピクセル寸法とカメラ姿勢を指定する。寸法が範囲外なら nil を返す。
+    // RGBA バッファはレンダラーが所有し、次の Render または解放まで有効。
     function Render(Width, Height: Integer; const Settings: TStepSettings;
       const Pose: TStepPose): PPIXEL_RGBA;
   end;
@@ -104,7 +107,7 @@ begin
   end;
 end;
 
-procedure TSceneRenderer.SetCamera(const Pose: TStepPose);
+procedure TSceneRenderer.SetCamera(const Pose: TStepPose; const Gaze: TGazeOffset);
 var
   Pitch, Yaw, SP, CP, SY, CY, FX, FZ: Double;
   YawForward: TVec3;
@@ -116,7 +119,9 @@ begin
   Pitch := ArcTan(Pose.VanishingY*FHeight/(100*FFocal));
   SinCos(Pitch,SP,CP);
   Yaw := ArcTan(-Pose.VanishingX*FWidth*CP/(100*FFocal));
-  SinCos(Yaw,SY,CY);
+  if Gaze.Pitch <> 0 then
+    SinCos(EnsureRange(Pitch+DegToRad(Gaze.Pitch),-Pi/2,Pi/2),SP,CP);
+  SinCos(Yaw+DegToRad(Gaze.Yaw),SY,CY);
   FX := Pose.ForwardX*CY+Pose.ForwardZ*SY;
   FZ := Pose.ForwardZ*CY-Pose.ForwardX*SY;
   YawForward := Vec(FX,0,FZ);
@@ -325,6 +330,7 @@ begin
   if FFrameValid and (Width = FWidth) and (Height = FHeight) and
     (FLastSky = Settings.Sky) and (FLastSkyColor = Settings.SkyColor) and
     (FLastHour = Settings.Hour) and
+    (FLastGaze.Yaw = Settings.Gaze.Yaw) and (FLastGaze.Pitch = Settings.Gaze.Pitch) and
     (FLastPose.X = Pose.X) and (FLastPose.Y = Pose.Y) and (FLastPose.Z = Pose.Z) and
     (FLastPose.ForwardX = Pose.ForwardX) and (FLastPose.ForwardZ = Pose.ForwardZ) and
     (FLastPose.VanishingX = Pose.VanishingX) and (FLastPose.VanishingY = Pose.VanishingY) then
@@ -336,7 +342,7 @@ begin
   SetLength(FDepth,FWidth*FHeight);
   EvaluateLighting(Settings.World.SceneType,Settings.Hour,Settings.SkyColor,FLighting);
   Clear(Settings.Sky);
-  SetCamera(Pose);
+  SetCamera(Pose,Settings.Gaze);
   if Pose.ForwardZ > 0 then
   begin
     MinZ := Pose.Z-36;
@@ -354,6 +360,7 @@ begin
   FLastSkyColor := Settings.SkyColor;
   FLastHour := Settings.Hour;
   FLastPose := Pose;
+  FLastGaze := Settings.Gaze;
   FFrameValid := True;
   Result := PPIXEL_RGBA(@FImage[0]);
 end;

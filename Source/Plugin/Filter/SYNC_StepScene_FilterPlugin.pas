@@ -28,7 +28,8 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    // ホストの情報は描画中に借用し、画像を SetImageData で渡す。
+    // 描画中だけホストのフレーム情報を借用する。RGBA は保持したまま SetImageData に渡す。
+    // オブジェクトごとの排他で、画像の転送中に同じキャッシュが上書きされるのを防ぐ。
     function Draw(Video: PFILTER_PROC_VIDEO; Width, Height: Integer): Byte;
   end;
 
