@@ -69,6 +69,16 @@
                                              "XXH3_128":  "93505fe17c2bb702702c2c5603597eb4"
                                          }
                                      ]
+                        },
+                        {
+                            "version":  "v1.0.1",
+                            "release_date":  "2026-12-06",
+                            "file":  [
+                                         {
+                                             "path":  "{pluginsDir}/SYNC_StepScene/SYNC_StepScene.auf2",
+                                             "XXH3_128":  "1dfa1a75a02aa39cad9fd90994dc2344"
+                                         }
+                                     ]
                         }
                     ]
     }

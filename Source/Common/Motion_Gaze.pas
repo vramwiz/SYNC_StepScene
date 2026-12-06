@@ -33,6 +33,9 @@ begin
 end;
 
 function EvaluateGaze(Elapsed, Period, AngleX, AngleY: Double): TGazeOffset;
+const
+  NeutralInterval = 2.75; // 見渡し周期の倍数
+  StartupRampSeconds = 0.25;
 var
   Cycles, Neutral, Weight, YawPhase, PitchPhase: Double;
 begin
@@ -41,9 +44,14 @@ begin
   if (AngleX = 0) and (AngleY = 0) then Exit;
   Cycles := Elapsed/EnsureRange(Period,MinGazePeriod,MaxGazePeriod);
 
-  // 数周期ごとに正面に留まり、前後を滑らかにつなぐ。
-  Neutral := Frac(Cycles/2.75);
-  Weight := EnsureRange((Min(Neutral,1-Neutral)-0.055)/0.17,0.0,1.0);
+  // 開始時は短く立ち上げ、以降は数周期ごとに正面に留まる。
+  if Cycles < NeutralInterval/2 then
+    Weight := Min(Elapsed/StartupRampSeconds,1.0)
+  else
+  begin
+    Neutral := Frac(Cycles/NeutralInterval);
+    Weight := EnsureRange((Min(Neutral,1-Neutral)-0.055)/0.17,0.0,1.0);
+  end;
   Weight := Weight*Weight*(3-2*Weight);
 
   // 軸ごとに違う周期と位相で揺らぎを入れ、同じ軌跡の繰り返しを抑える。

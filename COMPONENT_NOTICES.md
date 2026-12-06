@@ -14,4 +14,4 @@
 
 ## 対応ソース
 
-v1.0.0 の対応ソースは、配布 ZIP と同じ GitHub リリースから取得できます。[v1.0.0 のソース](https://github.com/vramwiz/SYNC_StepScene/tree/v1.0.0)
+v1.0.1 の対応ソースは、配布 ZIP と同じ GitHub リリースから取得できます。[v1.0.1 のソース](https://github.com/vramwiz/SYNC_StepScene/tree/v1.0.1)

@@ -185,8 +185,10 @@ end;
 
 procedure CheckLookAround;
 var
+  SceneType: TSceneType;
   Direction: TStepDirection;
   Facing, Moving, Horizontal, Vertical: TPixels;
+  Context: string;
   Gaze: TGazeOffset;
   I: Integer;
 begin
@@ -205,7 +207,7 @@ begin
   Choose('種類',Ord(stNeighborhood));
   SetMode(tmUnavailable);
   Track('速度',0);
-  Track('開始オフセット(秒)',9);
+  Track('開始オフセット',9);
   Track('消失点X',12);
   Track('消失点Y',9);
   for Direction := Low(TStepDirection) to High(TStepDirection) do
@@ -221,24 +223,36 @@ begin
   Track('見渡し周期',5);
   Check(not Same(Moving,Draw(3.5)),'The look-around period had no effect');
   Track('見渡し周期',DefaultGazePeriod);
-  Track('見渡し角度Y',0);
-  Horizontal := Draw(3.5);
-  Check(not Same(Facing,Horizontal) and not Same(Moving,Horizontal),'Horizontal-only gaze failed');
-  Track('見渡し角度X',0);
-  Check(Same(Facing,Draw(3.5)),'With both angles at zero, the camera changed');
-  Track('見渡し角度Y',DefaultGazeY);
-  Vertical := Draw(3.5);
-  Check(not Same(Facing,Vertical) and not Same(Moving,Vertical) and not Same(Horizontal,Vertical),
-    'Vertical-only gaze failed');
+  for SceneType := Low(TSceneType) to High(TSceneType) do
+  begin
+    Choose('種類',Ord(SceneType));
+    for Direction := Low(TStepDirection) to High(TStepDirection) do
+    begin
+      Choose('昇降方向',Ord(Direction));
+      Context := Format(' (scene %d, direction %d)',[Ord(SceneType),Ord(Direction)]);
+      Track('見渡し角度X',0);
+      Track('見渡し角度Y',0);
+      Facing := Draw(0);
+      Check(Same(Facing,Draw(0.5)),'With both angles at zero, the camera changed'+Context);
+      Track('見渡し角度X',DefaultGazeX);
+      Horizontal := Draw(0.5);
+      Check(not Same(Facing,Horizontal),'Horizontal gaze had no effect near the start'+Context);
+      Track('見渡し角度X',0);
+      Track('見渡し角度Y',DefaultGazeY);
+      Vertical := Draw(0.5);
+      Check(not Same(Facing,Vertical) and not Same(Horizontal,Vertical),
+        'Vertical gaze had no distinct effect near the start'+Context);
+    end;
+  end;
 
   Track('見渡し角度Y',0);
   Track('消失点X',0);
   Track('消失点Y',5);
   Track('速度',100);
-  Track('開始オフセット(秒)',0);
+  Track('開始オフセット',0);
   Choose('昇降方向',Ord(sdUp));
   Choose('種類',Ord(stShrine));
-  Writeln('PASS: look-around while stopped, all directions, independent axes, neutral hold and seeking');
+  Writeln('PASS: independent look-around axes near the start in all scenes and directions, neutral hold and seeking');
 end;
 
 procedure CheckMotion;
@@ -256,10 +270,10 @@ begin
 
   SetMode(tmUnavailable);
   Check(Same(B,Draw(3.0)),'Resumption did not continue from the stop');
-  Track('開始オフセット(秒)',3);
+  Track('開始オフセット',3);
   Track('速度',0);
   Check(Same(B,Draw(900)),'Zero speed did not hold the offset and bob phase');
-  Track('開始オフセット(秒)',0);
+  Track('開始オフセット',0);
   Track('速度',100);
   SetMode(tmConstant);
   Samples := 0;
@@ -599,10 +613,10 @@ var
 begin
   Options := PSelectOption(PFILTER_ITEM_SELECT(Item('種類','select'))^.List);
   Check((Options[0].Name = '神社') and (Options[0].Value = Ord(stShrine)) and
-    (Options[1].Name = '家の階段') and (Options[1].Value = Ord(stHouse)) and
-    (Options[2].Name = '学校の階段') and (Options[2].Value = Ord(stSchool)) and
+    (Options[1].Name = '家') and (Options[1].Value = Ord(stHouse)) and
+    (Options[2].Name = '学校') and (Options[2].Value = Ord(stSchool)) and
     (Options[3].Name = '住宅街') and (Options[3].Value = Ord(stNeighborhood)) and
-    (Options[4].Name = 'らせん階段') and (Options[4].Value = Ord(stSpiral)) and
+    (Options[4].Name = 'らせん') and (Options[4].Value = Ord(stSpiral)) and
     (Options[5].Name = '非常出口') and (Options[5].Value = Ord(stEmergency)) and
     (Options[6].Name = nil),'Incorrect scene options or order');
   Choose('種類',Ord(stHouse));

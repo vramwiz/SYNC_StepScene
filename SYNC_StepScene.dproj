@@ -47,11 +47,11 @@
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_MajorVer>1</VerInfo_MajorVer>
         <VerInfo_MinorVer>0</VerInfo_MinorVer>
-        <VerInfo_Release>0</VerInfo_Release>
+        <VerInfo_Release>1</VerInfo_Release>
         <VerInfo_Build>0</VerInfo_Build>
         <VerInfo_DLL>true</VerInfo_DLL>
         <VerInfo_Locale>1041</VerInfo_Locale>
-        <VerInfo_Keys>CompanyName=VRAMの魔術師;FileDescription=階段演出;FileVersion=1.0.0.0;InternalName=SYNC_StepScene;LegalCopyright=Copyright (c) 2026 VRAMの魔術師;OriginalFilename=SYNC_StepScene.auf2;ProductName=SYNC_StepScene;ProductVersion=1.0.0;Comments=GPL-3.0-only</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=VRAMの魔術師;FileDescription=階段演出;FileVersion=1.0.1.0;InternalName=SYNC_StepScene;LegalCopyright=Copyright (c) 2026 VRAMの魔術師;OriginalFilename=SYNC_StepScene.auf2;ProductName=SYNC_StepScene;ProductVersion=1.0.1;Comments=GPL-3.0-only</VerInfo_Keys>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_1)'!=''">
         <DCC_DebugDCUs>true</DCC_DebugDCUs>

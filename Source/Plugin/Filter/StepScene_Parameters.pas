@@ -45,9 +45,9 @@ const
     '床・地面の色','土台の色','手すりの色','側壁の色','天井の色','照明の色',
     '周辺景観の色','遠景の色','構造物1の色','構造物2の色','構造物3の色');
   Kinds: array[0..6] of TFILTER_ITEM_SELECT_ITEM = (
-    (Name:'神社'; Value:Ord(stShrine)), (Name:'家の階段'; Value:Ord(stHouse)),
-    (Name:'学校の階段'; Value:Ord(stSchool)), (Name:'住宅街'; Value:Ord(stNeighborhood)),
-    (Name:'らせん階段'; Value:Ord(stSpiral)), (Name:'非常出口'; Value:Ord(stEmergency)),
+    (Name:'神社'; Value:Ord(stShrine)), (Name:'家'; Value:Ord(stHouse)),
+    (Name:'学校'; Value:Ord(stSchool)), (Name:'住宅街'; Value:Ord(stNeighborhood)),
+    (Name:'らせん'; Value:Ord(stSpiral)), (Name:'非常出口'; Value:Ord(stEmergency)),
     (Name:nil; Value:0));
   WalkSides: array[0..2] of TFILTER_ITEM_SELECT_ITEM = (
     (Name:'左側'; Value:Ord(wsLeft)), (Name:'右側'; Value:Ord(wsRight)),
@@ -127,7 +127,7 @@ begin
   AddSelect(DirectionItem,'昇降方向',Ord(sdUp),@Directions[0]);
   AddSelect(GaitItem,'動作',Ord(sgWalk),@Gaits[0]);
   AddTrack(SpeedTrack,SpeedName,SpeedDefault,0,SpeedMax,1);
-  AddTrack(OffsetTrack,'開始オフセット(秒)',0,0,3600,0.01);
+  AddTrack(OffsetTrack,'開始オフセット',0,0,3600,0.01);
   AddTrack(BobTrack,'上下動の強さ',100,0,250,1);
   AddTrack(HourTrack,'時刻',DefaultHour,0,24,0.1);
   AddCheck(SkyCheck,'背景',1);
